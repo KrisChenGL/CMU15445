@@ -12,8 +12,10 @@
 
 #pragma once
 
+#include <future>
 #include <list>
 #include <memory>
+#include <optional>
 #include <shared_mutex>
 #include <unordered_map>
 #include <vector>
@@ -95,6 +97,24 @@ class FrameHeader {
    * currently storing. This might allow you to skip searching for the corresponding (page ID, frame ID) pair somewhere
    * else in the buffer pool manager...
    */
+  
+  /** @brief Optional page ID currently stored in this frame for optimization. */
+  std::optional<page_id_t> page_id_;
+  
+  /** @brief Future for pending write operation. */
+  std::optional<std::future<bool>> pending_write_future_;
+  
+  /** @brief Mutex to protect pending_write_future_ access. */
+  std::mutex write_future_mutex_;
+  
+  /** @brief Check if there's a pending write operation and wait if needed. */
+  void WaitForPendingWrite();
+  
+  /** @brief Set a pending write future for this frame. */
+  void SetPendingWrite(std::future<bool> future);
+  
+  /** @brief Check if write operation is complete without blocking. */
+  auto IsWriteComplete() -> bool;
 };
 
 /**

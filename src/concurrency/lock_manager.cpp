@@ -136,50 +136,66 @@ void LockManager::GrantNewLocksIfPossible(LockRequestQueue *lock_request_queue){
 auto LockManager::LockTable(Transaction *txn, LockMode lock_mode, const table_oid_t &oid) -> bool { 
   if (!CanTxnTakeLock(txn, lock_mode)) {
     return false;
- }
-  std::shared_ptr<LockRequestQueue>queue;
-  // table_lock_map_latch_.lock();
-{
-  std::lock_guard<std::mutex> guard(table_lock_map_latch_);
-  if (table_lock_map_.find(oid) == table_lock_map_.end()){
-      table_lock_map_[oid] = std::make_shared<LockRequestQueue>();   
   }
-  queue = table_lock_map_[oid]; 
-
-}
-  //是使用share_ptr管理的LockRequestQueue类，线程安全
-  // table_lock_map_latch_.unlock();
+  
+  std::shared_ptr<LockRequestQueue> queue;
+  {
+    std::lock_guard<std::mutex> guard(table_lock_map_latch_);
+    if (table_lock_map_.find(oid) == table_lock_map_.end()) {
+      table_lock_map_[oid] = std::shared_ptr<LockRequestQueue>(new LockRequestQueue());   
+    }
+    queue = table_lock_map_[oid]; 
+  }
+  
   std::unique_lock<std::mutex> lock(queue->latch_);
-  for(const auto& req:queue->request_queue_){
-    if(req->txn_id_ == txn->GetTransactionId() && req->granted_){
-      if( req ->lock_mode_ == lock_mode){
-          return true;
+  
+  // Check if transaction already has a lock on this table
+  for (const auto& req : queue->request_queue_) {
+    if (req->txn_id_ == txn->GetTransactionId() && req->granted_) {
+      if (req->lock_mode_ == lock_mode) {
+        return true;
       }
       if (!CanLockUpgrade(req->lock_mode_, lock_mode)) {
         txn->SetTainted();
         return false;
       }
+      // Lock upgrade case
       queue->upgrading_ = txn->GetTransactionId();
       req->lock_mode_ = lock_mode;
-      break;
+      req->granted_ = false;
+      
+      while (!req->granted_) {
+        GrantNewLocksIfPossible(queue.get());
+        if (!req->granted_) {
+          queue->cv_.wait(lock);
+          if (txn->GetTransactionState() == TransactionState::ABORTED) {
+            queue->request_queue_.remove(req);
+            queue->cv_.notify_all();
+            return false;
+          }
+        }
+      }
+      queue->upgrading_ = INVALID_TXN_ID;
+      return true;
     }
   }
   
-  auto request = std::make_shared<LockRequest>(txn->GetTransactionId(),lock_mode,oid);
+  // New lock request
+  auto request = std::make_shared<LockRequest>(txn->GetTransactionId(), lock_mode, oid);
   queue->request_queue_.push_back(request);
+  
   while (!request->granted_) {
-         GrantNewLocksIfPossible(queue.get());
-         if (!request->granted_){
-            queue->cv_.wait(lock);
-            if(txn->GetTransactionState() == TransactionState::ABORTED){
-                queue->request_queue_.remove(request);
-                queue->cv_.notify_all();
-                return false;
-            }
-            
-         }
+    GrantNewLocksIfPossible(queue.get());
+    if (!request->granted_) {
+      queue->cv_.wait(lock);
+      if (txn->GetTransactionState() == TransactionState::ABORTED) {
+        queue->request_queue_.remove(request);
+        queue->cv_.notify_all();
+        return false;
+      }
+    }
   }
-  // Remove the line: txn->GetTableLockSet()->insert(oid);
+  
   return true; 
 }
 
@@ -269,7 +285,7 @@ auto LockManager::LockRow(Transaction *txn, LockMode lock_mode, const table_oid_
   {
     std::unique_lock<std::mutex> lock(row_lock_map_latch_);
     if (row_lock_map_.find(rid) == row_lock_map_.end()) {
-      row_lock_map_[rid] = std::make_shared<LockRequestQueue>();
+      row_lock_map_[rid] = std::shared_ptr<LockRequestQueue>(new LockRequestQueue());
     }
     queue = row_lock_map_[rid];
   }

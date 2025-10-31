@@ -64,6 +64,10 @@ class LockManager {
 
   class LockRequestQueue {
    public:
+    LockRequestQueue() : upgrading_(INVALID_TXN_ID), latch_(), cv_() {
+      // Explicit initialization to ensure proper construction
+    }
+    
     /** List of lock requests for the same resource (table or row) */
     std::list<std::shared_ptr<LockRequest>> request_queue_;
     /** For notifying blocked transactions on this rid */
@@ -77,7 +81,7 @@ class LockManager {
   /**
    * Creates a new lock manager configured for the deadlock detection policy.
    */
-  LockManager() = default;
+  LockManager() : txn_manager_(nullptr), enable_cycle_detection_(false), cycle_detection_thread_(nullptr) {}
 
   void StartDeadlockDetection() {
     BUSTUB_ENSURE(txn_manager_ != nullptr, "txn_manager_ is not set.")

@@ -11,6 +11,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "buffer/buffer_pool_manager.h"
+#include <chrono>
 
 namespace bustub {
 
@@ -41,9 +42,15 @@ auto FrameHeader::GetDataMut() -> char * { return data_.data(); }
  * @brief Resets a `FrameHeader`'s member fields.
  */
 void FrameHeader::Reset() {
+  // 等待任何待处理的写操作完成
+  WaitForPendingWrite();
+  
   std::fill(data_.begin(), data_.end(), 0);
   pin_count_.store(0);
   is_dirty_ = false;
+  
+  // Reset async IO related fields (already done in WaitForPendingWrite)
+  page_id_.reset();
 }
 
 /**
@@ -273,7 +280,7 @@ auto BufferPoolManager::CheckedWritePage(page_id_t page_id, AccessType access_ty
           }
         }
         
-        // 如果被驱逐的页面是脏页，写回磁盘
+        // 如果被驱逐的页面是脏页，异步写回磁盘
         if (evicted_frame->is_dirty_) {
           auto promise = disk_scheduler_->CreatePromise();
           auto future = promise.get_future();
@@ -284,16 +291,26 @@ auto BufferPoolManager::CheckedWritePage(page_id_t page_id, AccessType access_ty
             .callback_ = std::move(promise)
           };
           disk_scheduler_->Schedule(std::move(request));
-          future.get();
-          evicted_frame->is_dirty_ = false;
+          
+          // 设置异步写操作
+          evicted_frame->SetPendingWrite(std::move(future));
         }
+        
+        // 从页表中移除旧页面
         page_table_.erase(old_page_id);
       }
       
       // 将新页面加载到帧中
-      page_table_[page_id] = frame_id;
       auto new_frame = frames_[frame_id].get();
+      
+      // 等待任何待处理的写操作完成，然后重置帧
+      new_frame->WaitForPendingWrite();
       new_frame->Reset();
+      
+      // 更新页表并设置新页面ID
+      page_table_[page_id] = frame_id;
+      new_frame->page_id_ = page_id;
+      
       disk_manager_->ReadPage(page_id, new_frame->GetDataMut());
     }
     
@@ -350,15 +367,19 @@ auto BufferPoolManager::CheckedReadPage(page_id_t page_id, AccessType access_typ
         // 有空闲帧
         frame_id = free_list_.back();
         free_list_.pop_back();
-      } else {
+      } 
+      else {
         // 没有空闲帧，需要驱逐页面
         if (!replacer_->Evict(&frame_id)) {
           // 所有页面都被pin住，无法驱逐
-          return std::nullopt;
-        }
+             return std::nullopt;
+           }
         
         // 处理被驱逐的页面
+       
+ 
         auto evicted_frame = frames_[frame_id];
+
         page_id_t old_page_id = INVALID_PAGE_ID;
         for (auto &entry : page_table_) {
           if (entry.second == frame_id) {
@@ -367,8 +388,8 @@ auto BufferPoolManager::CheckedReadPage(page_id_t page_id, AccessType access_typ
           }
         }
         
-        // 如果被驱逐的页面是脏页，写回磁盘
-        if (evicted_frame->is_dirty_) {
+        // 如果被驱逐的页面是脏页，异步写回磁盘
+        if (evicted_frame->is_dirty_){
           auto promise = disk_scheduler_->CreatePromise();
           auto future = promise.get_future();
           DiskRequest request{
@@ -378,17 +399,25 @@ auto BufferPoolManager::CheckedReadPage(page_id_t page_id, AccessType access_typ
             .callback_ = std::move(promise)
           };
           disk_scheduler_->Schedule(std::move(request));
-          future.get();
-          evicted_frame->is_dirty_ = false;
+          
+          // 设置异步写操作
+          evicted_frame->SetPendingWrite(std::move(future));
         }
+        
+        // 从页表中移除旧页面
         page_table_.erase(old_page_id);
+        
+        // 等待任何待处理的写操作完成，然后重置帧
+        evicted_frame->WaitForPendingWrite();
+        evicted_frame->Reset();
+        
+        // 更新页表并设置新页面ID
+        page_table_[page_id] = frame_id;
+        evicted_frame->page_id_ = page_id;
+        
+        disk_manager_->ReadPage(page_id, evicted_frame->GetDataMut());
+     
       }
-      
-      // 将新页面加载到帧中
-      page_table_[page_id] = frame_id;
-      auto new_frame = frames_[frame_id];
-      new_frame->Reset();
-      disk_manager_->ReadPage(page_id, new_frame->GetDataMut());
     }
     
     frame = frames_[frame_id].get();
@@ -485,6 +514,9 @@ auto BufferPoolManager::UnpinPage(page_id_t page_id, bool is_dirty, AccessType a
   
   frame_id_t frame_id = it->second;
   auto frame = frames_[frame_id];
+  
+  // 检查异步写操作是否完成（非阻塞检查）
+  frame->IsWriteComplete();
   
   if (is_dirty) {
     frame->is_dirty_ = true;
@@ -676,13 +708,52 @@ auto BufferPoolManager::GetPinCount(page_id_t page_id) -> std::optional<size_t> 
     return std::nullopt;
   }
   frame_id_t frame_id = it->second;
-  auto frame = frames_[frame_id];
-  
-  return frame->pin_count_;
-
-  // UNIMPLEMENTED("TODO(P1): Add implementation.");
-
+  return frames_[frame_id]->pin_count_.load();
 }
 
+// FrameHeader async IO methods implementation
+void FrameHeader::WaitForPendingWrite() {
+  std::lock_guard<std::mutex> lock(write_future_mutex_);
+  if (pending_write_future_.has_value()) {
+    try {
+      pending_write_future_->get();
+      // 写操作成功完成，清除脏标记
+      is_dirty_ = false;
+    } catch (const std::exception& e) {
+      // 写操作失败，保持脏标记，以便后续重试
+      // 在生产环境中应该记录错误日志
+      // 这里不抛出异常，以免影响正常操作流程
+    }
+    pending_write_future_.reset();
+  }
+}
+
+void FrameHeader::SetPendingWrite(std::future<bool> future) {
+  std::lock_guard<std::mutex> lock(write_future_mutex_);
+  pending_write_future_ = std::move(future);
+}
+
+auto FrameHeader::IsWriteComplete() -> bool {
+  std::lock_guard<std::mutex> lock(write_future_mutex_);
+  if (!pending_write_future_.has_value()) {
+    return true;
+  }
+  
+  // Check if future is ready without blocking
+  auto status = pending_write_future_->wait_for(std::chrono::seconds(0));
+  if (status == std::future_status::ready) {
+    try {
+      pending_write_future_->get();
+      // 写操作成功完成，清除脏标记
+      is_dirty_ = false;
+    } catch (const std::exception& e) {
+      // 写操作失败，保持脏标记
+      // 在生产环境中应该记录错误日志
+    }
+    pending_write_future_.reset();
+    return true;
+  }
+  return false;
+}
 
 }  // namespace bustub
