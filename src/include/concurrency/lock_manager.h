@@ -64,7 +64,7 @@ class LockManager {
 
   class LockRequestQueue {
    public:
-    LockRequestQueue() : upgrading_(INVALID_TXN_ID), latch_(), cv_() {
+    LockRequestQueue() : request_queue_(), cv_(), upgrading_(INVALID_TXN_ID), latch_() {
       // Explicit initialization to ensure proper construction
     }
     
