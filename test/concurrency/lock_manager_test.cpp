@@ -6,6 +6,7 @@
 #include <thread>  // NOLINT
 
 #include "common/config.h"
+#include "common/exception.h"
 #include "common_checker.h"  // NOLINT
 #include "concurrency/lock_manager.h"
 #include "concurrency/transaction_manager.h"

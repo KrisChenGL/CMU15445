@@ -51,7 +51,7 @@ void Serve(int socket, bustub::BusTubInstance *bustub, bool use_serializable_iso
 
   std::string welcome = "Welcome to the BusTub shell! Type \\help to learn more.\n";
 
-  auto txn = bustub->txn_manager_->Begin(use_serializable_iso_lvl ? bustub::IsolationLevel::SERIALIZABLE
+  auto txn = bustub->txn_manager_->Begin(nullptr, use_serializable_iso_lvl ? bustub::IsolationLevel::SERIALIZABLE
                                                                   : bustub::IsolationLevel::SNAPSHOT_ISOLATION);
 
   fmt::println(stderr, "txn{}: started", txn->GetTransactionIdHumanReadable());

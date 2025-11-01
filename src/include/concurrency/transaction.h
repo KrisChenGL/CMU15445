@@ -167,6 +167,59 @@ class Transaction {
 
   void SetTainted();
 
+  /** @return the transaction state */
+  inline auto GetState() const -> TransactionState { return state_; }
+
+  // Lock-related methods for P4
+  /** @return shared table lock set */
+  inline auto GetSharedTableLockSet() -> std::shared_ptr<std::unordered_set<table_oid_t>> { return s_table_lock_set_; }
+
+  /** @return exclusive table lock set */
+  inline auto GetExclusiveTableLockSet() -> std::shared_ptr<std::unordered_set<table_oid_t>> { return x_table_lock_set_; }
+
+  /** @return intention shared table lock set */
+  inline auto GetIntentionSharedTableLockSet() -> std::shared_ptr<std::unordered_set<table_oid_t>> { return is_table_lock_set_; }
+
+  /** @return intention exclusive table lock set */
+  inline auto GetIntentionExclusiveTableLockSet() -> std::shared_ptr<std::unordered_set<table_oid_t>> { return ix_table_lock_set_; }
+
+  /** @return shared intention exclusive table lock set */
+  inline auto GetSharedIntentionExclusiveTableLockSet() -> std::shared_ptr<std::unordered_set<table_oid_t>> { return six_table_lock_set_; }
+
+  /** @return shared row lock set */
+  inline auto GetSharedRowLockSet() -> std::shared_ptr<std::unordered_map<table_oid_t, std::unordered_set<RID>>> { return s_row_lock_set_; }
+
+  /** @return exclusive row lock set */
+  inline auto GetExclusiveRowLockSet() -> std::shared_ptr<std::unordered_map<table_oid_t, std::unordered_set<RID>>> { return x_row_lock_set_; }
+
+  /** Check if a row is shared locked */
+  inline auto IsRowSharedLocked(table_oid_t oid, const RID &rid) -> bool {
+    auto it = s_row_lock_set_->find(oid);
+    if (it != s_row_lock_set_->end()) {
+      return it->second.find(rid) != it->second.end();
+    }
+    return false;
+  }
+
+  /** Check if a row is exclusive locked */
+  inline auto IsRowExclusiveLocked(table_oid_t oid, const RID &rid) -> bool {
+    auto it = x_row_lock_set_->find(oid);
+    if (it != x_row_lock_set_->end()) {
+      return it->second.find(rid) != it->second.end();
+    }
+    return false;
+  }
+
+  /** Check if a table is shared locked */
+  inline auto IsTableSharedLocked(table_oid_t oid) -> bool {
+    return s_table_lock_set_->find(oid) != s_table_lock_set_->end();
+  }
+
+  /** Check if a table is exclusive locked */
+  inline auto IsTableExclusiveLocked(table_oid_t oid) -> bool {
+    return x_table_lock_set_->find(oid) != x_table_lock_set_->end();
+  }
+
  private:
   friend class TransactionManager;
 
@@ -194,6 +247,22 @@ class Transaction {
   std::unordered_map<table_oid_t, std::unordered_set<RID>> write_set_;
   /** store all scan predicates */
   std::unordered_map<table_oid_t, std::vector<AbstractExpressionRef>> scan_predicates_;
+
+  // Lock sets for P4
+  /** Shared table lock set */
+  std::shared_ptr<std::unordered_set<table_oid_t>> s_table_lock_set_{std::make_shared<std::unordered_set<table_oid_t>>()};
+  /** Exclusive table lock set */
+  std::shared_ptr<std::unordered_set<table_oid_t>> x_table_lock_set_{std::make_shared<std::unordered_set<table_oid_t>>()};
+  /** Intention shared table lock set */
+  std::shared_ptr<std::unordered_set<table_oid_t>> is_table_lock_set_{std::make_shared<std::unordered_set<table_oid_t>>()};
+  /** Intention exclusive table lock set */
+  std::shared_ptr<std::unordered_set<table_oid_t>> ix_table_lock_set_{std::make_shared<std::unordered_set<table_oid_t>>()};
+  /** Shared intention exclusive table lock set */
+  std::shared_ptr<std::unordered_set<table_oid_t>> six_table_lock_set_{std::make_shared<std::unordered_set<table_oid_t>>()};
+  /** Shared row lock set */
+  std::shared_ptr<std::unordered_map<table_oid_t, std::unordered_set<RID>>> s_row_lock_set_{std::make_shared<std::unordered_map<table_oid_t, std::unordered_set<RID>>>()};
+  /** Exclusive row lock set */
+  std::shared_ptr<std::unordered_map<table_oid_t, std::unordered_set<RID>>> x_row_lock_set_{std::make_shared<std::unordered_map<table_oid_t, std::unordered_set<RID>>>()};
 
   // The below fields are set when a txn is created and will NEVER be changed.
 

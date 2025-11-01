@@ -226,9 +226,9 @@ void BusTubInstance::HandleTxnStatement(Transaction *txn, const TransactionState
     bool txn_activated = current_txn_ != nullptr;
     auto iso_lvl = StringUtil::Lower(GetSessionVariable("global_isolation_level"));
     if (iso_lvl == "serializable") {
-      current_txn_ = txn_manager_->Begin(IsolationLevel::SERIALIZABLE);
+      current_txn_ = txn_manager_->Begin(nullptr, IsolationLevel::SERIALIZABLE);
     } else if (iso_lvl == "snapshot_isolation" || iso_lvl.empty()) {
-      current_txn_ = txn_manager_->Begin(IsolationLevel::SNAPSHOT_ISOLATION);
+      current_txn_ = txn_manager_->Begin(nullptr, IsolationLevel::SNAPSHOT_ISOLATION);
     } else {
       throw Exception("unsupported global_isolation_level");
     }

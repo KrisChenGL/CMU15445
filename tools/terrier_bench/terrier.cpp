@@ -174,7 +174,7 @@ void Bench1TaskTransfer(const int thread_id, const int terrier_num, const uint64
       terrier_b = terrier_uniform_dist(gen);
     } while (terrier_a == terrier_b);
     int transfer_amount = money_transfer_dist(gen);
-    auto txn = bustub->txn_manager_->Begin(iso_lvl);
+    auto txn = bustub->txn_manager_->Begin(nullptr, iso_lvl);
     std::string query1 =
         fmt::format("UPDATE terriers SET token = token + {} WHERE terrier = {}", transfer_amount, terrier_a);
     std::string query2 =
@@ -233,7 +233,7 @@ void Bench2TaskTransfer(const int thread_id, const int terrier_num, const uint64
       terrier_b = terrier_uniform_dist(gen);
     } while (terrier_a == terrier_b);
     int transfer_amount = money_transfer_dist(gen);
-    auto txn = bustub->txn_manager_->Begin(iso_lvl);
+    auto txn = bustub->txn_manager_->Begin(nullptr, iso_lvl);
     std::string select1 = fmt::format("SELECT network FROM terriers WHERE terrier = {}", terrier_a);
     std::string select2 = fmt::format("SELECT network FROM terriers WHERE terrier = {}", terrier_b);
     if (!bustub->ExecuteSqlTxn(select1, writer, txn)) {
@@ -319,7 +319,7 @@ void Bench2TaskJoin(const int thread_id, const int terrier_num, const uint64_t d
 
     if (join_action == 0) {
       // join another terrier's network
-      auto txn = bustub->txn_manager_->Begin(iso_lvl);
+      auto txn = bustub->txn_manager_->Begin(nullptr, iso_lvl);
       std::string target_network_sql = fmt::format("SELECT network FROM terriers WHERE terrier = {}", join_target);
       if (!bustub->ExecuteSqlTxn(target_network_sql, writer, txn)) {
         bustub->txn_manager_->Abort(txn);
@@ -348,7 +348,7 @@ void Bench2TaskJoin(const int thread_id, const int terrier_num, const uint64_t d
       metrics.Report();
     } else if (join_action == 1) {
       // create a new network
-      auto txn = bustub->txn_manager_->Begin(iso_lvl);
+      auto txn = bustub->txn_manager_->Begin(nullptr, iso_lvl);
       std::string join_sql = fmt::format("UPDATE terriers SET network = {}, token = token - {} WHERE terrier = {}",
                                          join_target, sign_bonus, terrier);
       if (!bustub->ExecuteSqlTxn(join_sql, writer, txn)) {
@@ -371,8 +371,8 @@ void Bench2TaskJoin(const int thread_id, const int terrier_num, const uint64_t d
     }
     if (join_action == 2) {
       // trigger serializable verification by two txns join each other, one should abort
-      auto txn1 = bustub->txn_manager_->Begin(iso_lvl);
-      auto txn2 = bustub->txn_manager_->Begin(iso_lvl);
+      auto txn1 = bustub->txn_manager_->Begin(nullptr, iso_lvl);
+      auto txn2 = bustub->txn_manager_->Begin(nullptr, iso_lvl);
       auto terrier1 = terrier;
       auto terrier2 = join_target;
       std::string network1_sql = fmt::format("SELECT network FROM terriers WHERE terrier = {}", terrier2);
@@ -599,7 +599,7 @@ auto main(int argc, char **argv) -> int {
 
   {
     auto writer = bustub::StringVectorWriter();
-    auto txn = bustub->txn_manager_->Begin(isolation_lvl);
+    auto txn = bustub->txn_manager_->Begin(nullptr, isolation_lvl);
     auto success = bustub->ExecuteSqlTxn(query, writer, txn);
     BUSTUB_ENSURE(success, "txn not success");
     BUSTUB_ENSURE(bustub->txn_manager_->Commit(txn), "cannot commit");

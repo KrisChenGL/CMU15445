@@ -312,7 +312,7 @@ void ExecuteTxn(BusTubInstance &instance, const std::string &txn_var_name, Trans
 
 auto BeginTxn(BusTubInstance &instance, const std::string &txn_var_name,
               IsolationLevel iso_lvl = IsolationLevel::SNAPSHOT_ISOLATION) -> Transaction * {
-  auto txn = instance.txn_manager_->Begin(iso_lvl);
+  auto txn = instance.txn_manager_->Begin(nullptr, iso_lvl);
   fmt::println(stderr, "- {} var={} id={} status={} read_ts={} iso_lvl={}", Header("txn_begin"), txn_var_name,
                txn->GetTransactionIdHumanReadable(), txn->GetTransactionState(), txn->GetReadTs(),
                txn->GetIsolationLevel());

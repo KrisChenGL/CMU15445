@@ -31,15 +31,19 @@
 #include "storage/table/tuple.h"
 
 namespace bustub {
+
+class LockManager;
+
 /**
  * TransactionManager keeps track of all the transactions running in the system.
  */
 class TransactionManager {
  public:
-  TransactionManager() = default;
+  TransactionManager() : lock_manager_(nullptr) {}
+  explicit TransactionManager(LockManager *lock_manager) : lock_manager_(lock_manager) {}
   ~TransactionManager() = default;
 
-  auto Begin(IsolationLevel isolation_level = IsolationLevel::SNAPSHOT_ISOLATION) -> Transaction *;
+  auto Begin(Transaction *txn = nullptr, IsolationLevel isolation_level = IsolationLevel::SNAPSHOT_ISOLATION) -> Transaction *;
 
   auto Commit(Transaction *txn) -> bool;
 
@@ -92,6 +96,8 @@ class TransactionManager {
 
   std::atomic<txn_id_t> next_txn_id_{TXN_START_ID};
 
+  /** Lock manager for P4 */
+  LockManager *lock_manager_;
 
  private:
   auto VerifyTxn(Transaction *txn) -> bool;

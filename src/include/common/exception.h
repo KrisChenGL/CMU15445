@@ -50,6 +50,8 @@ enum class ExceptionType {
   NOT_IMPLEMENTED = 11,
   /** Execution exception. */
   EXECUTION = 12,
+  /** Transaction abort exception. */
+  TRANSACTION_ABORT = 13,
 };
 
 extern std::atomic<bool> global_disable_execution_exception_print;
@@ -114,6 +116,8 @@ class Exception : public std::runtime_error {
         return "Not implemented";
       case ExceptionType::EXECUTION:
         return "Execution";
+      case ExceptionType::TRANSACTION_ABORT:
+        return "Transaction Abort";
       default:
         return "Unknown";
     }
@@ -133,6 +137,12 @@ class ExecutionException : public Exception {
  public:
   ExecutionException() = delete;
   explicit ExecutionException(const std::string &msg) : Exception(ExceptionType::EXECUTION, msg, true) {}
+};
+
+class TransactionAbortException : public Exception {
+ public:
+  TransactionAbortException() = delete;
+  explicit TransactionAbortException(const std::string &msg) : Exception(ExceptionType::TRANSACTION_ABORT, msg, true) {}
 };
 
 }  // namespace bustub

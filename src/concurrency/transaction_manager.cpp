@@ -37,15 +37,16 @@ namespace bustub {
 
 /**
  * Begins a new transaction.
+ * @param txn an optional existing transaction (unused in this implementation)
  * @param isolation_level an optional isolation level of the transaction.
  * @return an initialized transaction
  */
-auto TransactionManager::Begin(IsolationLevel isolation_level) -> Transaction * {
+auto TransactionManager::Begin(Transaction *txn, IsolationLevel isolation_level) -> Transaction * {
   std::unique_lock<std::shared_mutex> l(txn_map_mutex_);
   auto txn_id = next_txn_id_++;
-  auto txn = std::make_unique<Transaction>(txn_id, isolation_level);
-  auto *txn_ref = txn.get();
-  txn_map_.insert(std::make_pair(txn_id, std::move(txn)));
+  auto new_txn = std::make_unique<Transaction>(txn_id, isolation_level);
+  auto *txn_ref = new_txn.get();
+  txn_map_.insert(std::make_pair(txn_id, std::move(new_txn)));
 
   // TODO(fall2023): set the timestamps here. Watermark updated below.
   txn_ref->read_ts_ = last_commit_ts_.load();
