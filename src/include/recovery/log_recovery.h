@@ -41,6 +41,14 @@ class LogRecovery {
   void Undo();
   auto DeserializeLogRecord(const char *data, LogRecord *log_record) -> bool;
 
+  inline auto GetCheckpointActiveTxns() const -> const std::vector<std::pair<txn_id_t, lsn_t>> & {
+    return checkpoint_active_txns_;
+  }
+
+  inline auto GetCheckpointDirtyPages() const -> const std::vector<std::pair<page_id_t, lsn_t>> & {
+    return checkpoint_dirty_pages_;
+  }
+
  private:
   DiskManager *disk_manager_ __attribute__((__unused__));
   BufferPoolManager *buffer_pool_manager_ __attribute__((__unused__));
@@ -52,6 +60,8 @@ class LogRecovery {
 
   int offset_ __attribute__((__unused__));  // NOLINT
   char *log_buffer_;
+  std::vector<std::pair<txn_id_t, lsn_t>> checkpoint_active_txns_;
+  std::vector<std::pair<page_id_t, lsn_t>> checkpoint_dirty_pages_;
 };
 
 }  // namespace bustub

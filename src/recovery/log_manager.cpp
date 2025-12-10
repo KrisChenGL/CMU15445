@@ -97,14 +97,35 @@ auto LogManager::AppendLogRecord(LogRecord *log_record) -> lsn_t {
     }
     memcpy(log_buffer_ + log_buffer_offset_, log_record, LogRecord::HEADER_SIZE);
     int pos = log_buffer_offset_ + LogRecord::HEADER_SIZE;
-    if (log_record->log_record_type_ == LogRecordType::INSERT) {
+  if (log_record->log_record_type_ == LogRecordType::INSERT) {
     memcpy(log_buffer_ + pos, &log_record->insert_rid_, sizeof(RID));
     pos += sizeof(RID);
     log_record->insert_tuple_.SerializeTo(log_buffer_ + pos);
+    } else if (log_record->log_record_type_ == LogRecordType::BeginCheckpoint) {
+      int32_t at_size = static_cast<int32_t>(log_record->active_txns_.size());
+      memcpy(log_buffer_ + pos, &at_size, sizeof(int32_t));
+      pos += sizeof(int32_t);
+      for (auto &p : log_record->active_txns_) {
+        memcpy(log_buffer_ + pos, &p.first, sizeof(txn_id_t));
+        pos += sizeof(txn_id_t);
+        memcpy(log_buffer_ + pos, &p.second, sizeof(lsn_t));
+        pos += sizeof(lsn_t);
+      }
+      int32_t dp_size = static_cast<int32_t>(log_record->dirty_pages_.size());
+      memcpy(log_buffer_ + pos, &dp_size, sizeof(int32_t));
+      pos += sizeof(int32_t);
+      for (auto &p : log_record->dirty_pages_) {
+        memcpy(log_buffer_ + pos, &p.first, sizeof(page_id_t));
+        pos += sizeof(page_id_t);
+        memcpy(log_buffer_ + pos, &p.second, sizeof(lsn_t));
+        pos += sizeof(lsn_t);
+      }
+    } else if (log_record->log_record_type_ == LogRecordType::EndCheckpoint) {
     }
     log_buffer_offset_ += log_record->GetSize();
     return log_record->lsn_;
     // return INVALID_LSN; 
  }
+
 
 }  // namespace bustub

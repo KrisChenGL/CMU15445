@@ -40,8 +40,10 @@ void DeleteExecutor::Init() {
   child_executor_->Init();
   Transaction* txn = exec_ctx_->GetTransaction(); 
   table_oid_t oid  = plan_->GetTableOid();
-  if (txn->GetIsolationLevel() == IsolationLevel::SERIALIZABLE){
-      exec_ctx_->GetLockManager()->LockTable(txn,LockManager::LockMode::INTENTION_EXCLUSIVE,oid);   
+  if (txn != nullptr && exec_ctx_->GetLockManager() != nullptr) {
+    if (txn->GetIsolationLevel() == IsolationLevel::SERIALIZABLE){
+        exec_ctx_->GetLockManager()->LockTable(txn,LockManager::LockMode::INTENTION_EXCLUSIVE,oid);
+    }
   }
   // UNIMPLEMENTED("TODO(P3): Add implementation."); 
 }

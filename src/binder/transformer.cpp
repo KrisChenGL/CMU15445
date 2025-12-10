@@ -88,6 +88,8 @@ auto Binder::BindStatement(duckdb_libpgquery::PGNode *stmt) -> std::unique_ptr<B
       return BindVariableShow(reinterpret_cast<duckdb_libpgquery::PGVariableShowStmt *>(stmt));
     case duckdb_libpgquery::T_PGTransactionStmt:
       return BindTransaction(reinterpret_cast<duckdb_libpgquery::PGTransactionStmt *>(stmt));
+    case duckdb_libpgquery::T_PGCheckPointStmt:
+      return BindCheckpoint(reinterpret_cast<duckdb_libpgquery::PGCheckPointStmt *>(stmt));
     default:
       throw NotImplementedException(NodeTagToString(stmt->type));
   }

@@ -35,8 +35,10 @@ void SeqScanExecutor::Init() {
   auto table_info = exec_ctx_->GetCatalog()->GetTable(table_oid);
   table_heap_ = table_info->table_.get();
   auto txn = exec_ctx_->GetTransaction();
-  if (txn->GetIsolationLevel() == IsolationLevel::SERIALIZABLE) {
-    exec_ctx_->GetLockManager()->LockTable(txn, LockManager::LockMode::SHARED, table_oid);
+  if (txn != nullptr && exec_ctx_->GetLockManager() != nullptr) {
+    if (txn->GetIsolationLevel() == IsolationLevel::SERIALIZABLE) {
+      exec_ctx_->GetLockManager()->LockTable(txn, LockManager::LockMode::SHARED, table_oid);
+    }
   }
 
   table_iterator_.emplace(table_heap_->MakeIterator());

@@ -10,8 +10,9 @@
 //
 //===----------------------------------------------------------------------===//
 #include "concurrency/transaction_manager.h"
-#include "recovery/log_manager.h" 
+#include "recovery/log_manager.h"
 #include "recovery/checkpoint_manager.h"
+#include "storage/page/page.h"
 
 namespace bustub {
 
@@ -26,7 +27,27 @@ void CheckpointManager::BeginCheckpoint() {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
         
    }
-   auto begin_lsn = log_manager_->AppendLogRecord(new LogRecord(LogRecordType::BeginCheckpoint));
+   std::vector<std::pair<txn_id_t, lsn_t>> active_txns;
+   for (const auto &kv : transaction_manager_->txn_map_) {
+     auto txn = kv.second;
+     if (txn->GetTransactionState() == TransactionState::RUNNING) {
+       active_txns.emplace_back(txn->GetTransactionId(), INVALID_LSN);
+     }
+   }
+   std::vector<std::pair<page_id_t, lsn_t>> dirty_pages;
+   {
+     Page *pages = buffer_pool_manager_->GetPages();
+     size_t pool_size = buffer_pool_manager_->GetPoolSize();
+     for (size_t i = 0; i < pool_size; i++) {
+       Page *page = &pages[i];
+       page_id_t pid = page->GetPageId();
+       if (pid != INVALID_PAGE_ID && page->IsDirty()) {
+         dirty_pages.emplace_back(pid, page->GetLSN());
+       }
+     }
+   }
+   auto begin_lsn = log_manager_->AppendLogRecord(new LogRecord(active_txns, dirty_pages));
+   last_begin_lsn_ = begin_lsn;
    while(log_manager_->GetPersistentLSN()<begin_lsn){
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
    }
@@ -36,7 +57,7 @@ void CheckpointManager::BeginCheckpoint() {
 
 void CheckpointManager::EndCheckpoint() {
   // Allow transactions to resume, completing the checkpoint.
-  auto end_lsn = log_manager_->AppendLogRecord(new LogRecord(LogRecordType::EndCheckpoint));
+  auto end_lsn = log_manager_->AppendLogRecord(new LogRecord(last_begin_lsn_));
   while (log_manager_->GetPersistentLSN() < end_lsn) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }

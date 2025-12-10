@@ -49,6 +49,7 @@ class VariableSetStatement;
 class VariableShowStatement;
 class ExplainStatement;
 class TransactionStatement;
+class CheckpointStatement;
 
 class ResultWriter {
  public:
@@ -300,6 +301,7 @@ class BusTubInstance {
   void HandleTxnStatement(Transaction *txn, const TransactionStatement &stmt, ResultWriter &writer);
   void HandleVariableShowStatement(Transaction *txn, const VariableShowStatement &stmt, ResultWriter &writer);
   void HandleVariableSetStatement(Transaction *txn, const VariableSetStatement &stmt, ResultWriter &writer);
+  void HandleCheckpointStatement(Transaction *txn, const CheckpointStatement &stmt, ResultWriter &writer);
 
   std::unordered_map<std::string, std::string> session_variables_;
   Transaction *current_txn_{nullptr};

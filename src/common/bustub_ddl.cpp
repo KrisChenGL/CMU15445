@@ -24,6 +24,7 @@
 #include "binder/statement/create_statement.h"
 #include "binder/statement/explain_statement.h"
 #include "binder/statement/index_statement.h"
+#include "binder/statement/checkpoint_statement.h"
 #include "binder/statement/select_statement.h"
 #include "binder/statement/set_show_statement.h"
 #include "buffer/buffer_pool_manager.h"
@@ -256,5 +257,27 @@ void BusTubInstance::HandleTxnStatement(Transaction *txn, const TransactionState
     current_txn_ = nullptr;
     return;
   }
+}
+
+void BusTubInstance::HandleCheckpointStatement(Transaction * /*txn*/, const CheckpointStatement &stmt,
+                                               ResultWriter &writer) {
+#ifdef DISABLE_CHECKPOINT_MANAGER
+  writer.OneCell("CHECKPOINT manager is disabled by build config");
+  return;
+#else
+  if (checkpoint_manager_ == nullptr || log_manager_ == nullptr) {
+    writer.OneCell("CHECKPOINT not available: log/checkpoint manager not initialized");
+    return;
+  }
+  // Ensure log flushing is active so checkpoint can persist WAL records.
+  log_manager_->StopFlushThread();
+  enable_logging = true;
+  log_manager_->RunFlushThread();
+
+  checkpoint_manager_->BeginCheckpoint();
+  checkpoint_manager_->EndCheckpoint();
+  WriteOneCell(stmt.force_ ? "Checkpoint completed (force)" : "Checkpoint completed", writer);
+  return;
+#endif
 }
 }  // namespace bustub

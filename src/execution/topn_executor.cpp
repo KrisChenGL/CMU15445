@@ -43,9 +43,10 @@ void TopNExecutor::Init() {
                 continue;
             }
             else {
-                if (order.first == OrderByType::ASC) {
+                // Treat DEFAULT as ASC per SQL semantics
+                if (order.first == OrderByType::ASC || order.first == OrderByType::DEFAULT) {
                     return va.CompareLessThan(vb) == CmpBool::CmpTrue;
-                } else { 
+                } else {
                     return va.CompareGreaterThan(vb) == CmpBool::CmpTrue;
                 }
             }

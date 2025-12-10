@@ -30,8 +30,9 @@ enum class LogRecordType {
   BEGIN,
   COMMIT,
   ABORT,
-  /** Creating a new page in the table heap. */
   NEWPAGE,
+  BeginCheckpoint,
+  EndCheckpoint,
 };
 
 /**
@@ -110,6 +111,20 @@ class LogRecord {
     size_ = HEADER_SIZE + sizeof(page_id_t) * 2;
   }
 
+  // constructor for BeginCheckpoint
+  LogRecord(const std::vector<std::pair<txn_id_t, lsn_t>> &active_txns,
+            const std::vector<std::pair<page_id_t, lsn_t>> &dirty_pages)
+      : log_record_type_(LogRecordType::BeginCheckpoint), active_txns_(active_txns), dirty_pages_(dirty_pages) {
+    size_ = HEADER_SIZE + sizeof(int32_t) + static_cast<int32_t>(active_txns_.size()) * (sizeof(txn_id_t) + sizeof(lsn_t)) +
+            sizeof(int32_t) + static_cast<int32_t>(dirty_pages_.size()) * (sizeof(page_id_t) + sizeof(lsn_t));
+  }
+
+  // constructor for EndCheckpoint
+  LogRecord(lsn_t begin_lsn)
+      : prev_lsn_(begin_lsn), log_record_type_(LogRecordType::EndCheckpoint) {
+    size_ = HEADER_SIZE;
+  }
+
   ~LogRecord() = default;
 
   inline auto GetDeleteTuple() -> Tuple & { return delete_tuple_; }
@@ -176,7 +191,9 @@ class LogRecord {
   // case4: for new page operation
   page_id_t prev_page_id_{INVALID_PAGE_ID};
   page_id_t page_id_{INVALID_PAGE_ID};
+  std::vector<std::pair<txn_id_t, lsn_t>> active_txns_;
+  std::vector<std::pair<page_id_t, lsn_t>> dirty_pages_;
   static const int HEADER_SIZE = 20;
-};  // namespace bustub
+};
 
 }  // namespace bustub

@@ -38,5 +38,6 @@ class CheckpointManager {
   TransactionManager *transaction_manager_ __attribute__((__unused__));
   LogManager *log_manager_ __attribute__((__unused__));
   BufferPoolManager *buffer_pool_manager_ __attribute__((__unused__));
+  lsn_t last_begin_lsn_{INVALID_LSN};
 };
 }  // namespace bustub

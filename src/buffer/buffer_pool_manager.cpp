@@ -73,8 +73,8 @@ void FrameHeader::Reset() {
  * @param k_dist The backward k-distance for the LRU-K replacer.
  * @param log_manager The log manager. Please ignore this for P1.
  */
-BufferPoolManager::BufferPoolManager(size_t num_frames, DiskManager *disk_manager, size_t k_dist,
-                                     LogManager *log_manager)
+BufferPoolManager::BufferPoolManager(size_t num_frames, DiskManager* disk_manager, size_t k_dist,
+                                     LogManager* log_manager)
     : num_frames_(num_frames),
       pool_size_(num_frames),
       next_page_id_(0),
@@ -91,24 +91,6 @@ BufferPoolManager::BufferPoolManager(size_t num_frames, DiskManager *disk_manage
       free_list_.emplace_back(static_cast<frame_id_t>(i));
   }
 
-  // // Not strictly necessary...
-  // std::scoped_lock latch(*bpm_latch_);
-
-  // // Initialize the monotonically increasing counter at 0.
-  // next_page_id_.store(0);
-
-  // // Allocate all of the in-memory frames up front.
-  // frames_.reserve(num_frames_);
-
-  // // The page table should have exactly `num_frames_` slots, corresponding to exactly `num_frames_` frames.
-  // page_table_.reserve(num_frames_);
-
-  // Initialize all of the frame headers, and fill the free frame list with all possible frame IDs (since all frames are
-  // initially free).
-  // for (size_t i = 0; i < num_frames_; i++) {
-  //   frames_.push_back(std::make_shared<FrameHeader>(i));
-  //   free_frames_.push_back(static_cast<int>(i));
-  // }
 }
 
 /**
@@ -143,7 +125,6 @@ auto BufferPoolManager::NewPage() -> page_id_t {
   // 分配新页面ID
   page_id_t new_page_id = next_page_id_++;
   
-  // 将新页面写入磁盘（创建空页面）
   auto promise = disk_scheduler_->CreatePromise();
   auto future = promise.get_future();
   char empty_data[BUSTUB_PAGE_SIZE] = {0};
@@ -183,28 +164,38 @@ auto BufferPoolManager::DeletePage(page_id_t page_id) -> bool {
      }
      std::lock_guard<std::mutex> guard(*bpm_latch_);
      auto it = page_table_.find(page_id);
+     if (it == page_table_.end()) {
+      
+       disk_manager_->DeletePage(page_id);
+       return true;
+     }
      frame_id_t frame_id = it->second;
      auto frame = frames_[frame_id];
-     if (frame->pin_count_>0){
+     if (frame->pin_count_ > 0){
         return false;
      }
      if (frame->is_dirty_){
-         DiskRequest req;
-         req.is_write_ = true;
-         req.data_ = frame->GetDataMut();
-         req.page_id_ = page_id;
-         req.callback_ = disk_scheduler_->CreatePromise();
+         DiskRequest req{
+             .is_write_ = true,
+             .data_ = frame->GetDataMut(),
+             .page_id_ = page_id,
+             .callback_ = disk_scheduler_->CreatePromise()
+         };
+    
          auto future = req.callback_.get_future();
          disk_scheduler_->Schedule(std::move(req));
+        
+         frame->SetPendingWrite(std::move(future));
          frame->is_dirty_=false;
      }
+     frame->WaitForPendingWrite();
      frame->Reset();
      page_table_.erase(page_id);
      replacer_->Remove(frame_id);
      free_list_.push_back(frame_id);
+     // 释放磁盘页面空间
+     disk_manager_->DeletePage(page_id);
      return true;
-  // UNIMPLEMENTED("TODO(P1): Add implementation."); }
-
 }
 
 /**
@@ -272,7 +263,7 @@ auto BufferPoolManager::CheckedWritePage(page_id_t page_id, AccessType access_ty
         
         // 处理被驱逐的页面
         auto evicted_frame = frames_[frame_id].get();
-        page_id_t old_page_id = INVALID_PAGE_ID;
+        page_id_t old_page_id = evicted_frame->page_id_.value_or(INVALID_PAGE_ID);
         for (auto &entry : page_table_) {
           if (entry.second == frame_id) {
             old_page_id = entry.first;
@@ -296,8 +287,10 @@ auto BufferPoolManager::CheckedWritePage(page_id_t page_id, AccessType access_ty
           evicted_frame->SetPendingWrite(std::move(future));
         }
         
-        // 从页表中移除旧页面
-        page_table_.erase(old_page_id);
+        // 从页表中移除旧页面（如存在）
+        if (old_page_id != INVALID_PAGE_ID) {
+          page_table_.erase(old_page_id);
+        }
       }
       
       // 将新页面加载到帧中
@@ -367,26 +360,22 @@ auto BufferPoolManager::CheckedReadPage(page_id_t page_id, AccessType access_typ
         // 有空闲帧
         frame_id = free_list_.back();
         free_list_.pop_back();
+        // 将新页面加载到该空闲帧并更新页表
+        auto new_frame = frames_[frame_id].get();
+        new_frame->WaitForPendingWrite();
+        new_frame->Reset();
+        page_table_[page_id] = frame_id;
+        new_frame->page_id_ = page_id;
+        disk_manager_->ReadPage(page_id, new_frame->GetDataMut());
       } 
       else {
         // 没有空闲帧，需要驱逐页面
         if (!replacer_->Evict(&frame_id)) {
-          // 所有页面都被pin住，无法驱逐
+      
              return std::nullopt;
            }
-        
-        // 处理被驱逐的页面
-       
- 
         auto evicted_frame = frames_[frame_id];
-
-        page_id_t old_page_id = INVALID_PAGE_ID;
-        for (auto &entry : page_table_) {
-          if (entry.second == frame_id) {
-            old_page_id = entry.first;
-            break;
-          }
-        }
+        page_id_t old_page_id = evicted_frame->page_id_.value_or(INVALID_PAGE_ID);
         
         // 如果被驱逐的页面是脏页，异步写回磁盘
         if (evicted_frame->is_dirty_){
@@ -405,7 +394,9 @@ auto BufferPoolManager::CheckedReadPage(page_id_t page_id, AccessType access_typ
         }
         
         // 从页表中移除旧页面
-        page_table_.erase(old_page_id);
+        if (old_page_id != INVALID_PAGE_ID) {
+          page_table_.erase(old_page_id);
+        }
         
         // 等待任何待处理的写操作完成，然后重置帧
         evicted_frame->WaitForPendingWrite();
@@ -416,7 +407,7 @@ auto BufferPoolManager::CheckedReadPage(page_id_t page_id, AccessType access_typ
         evicted_frame->page_id_ = page_id;
         
         disk_manager_->ReadPage(page_id, evicted_frame->GetDataMut());
-     
+        
       }
     }
     

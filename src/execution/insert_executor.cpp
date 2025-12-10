@@ -36,15 +36,13 @@ void InsertExecutor::Init() {
   insert_done_ = false;
   Transaction* txn = exec_ctx_->GetTransaction();
   table_oid_t table_oid = plan_->GetTableOid();
-  if (txn->GetIsolationLevel() == IsolationLevel::READ_UNCOMMITTED) {
-    exec_ctx_->GetLockManager()->LockTable(txn, LockManager::LockMode::INTENTION_EXCLUSIVE, table_oid);
-  }
-  if (txn->GetIsolationLevel() == IsolationLevel::SNAPSHOT_ISOLATION) {
-    exec_ctx_->GetLockManager()->LockTable(txn, LockManager::LockMode::INTENTION_EXCLUSIVE, table_oid);
-  }
-  
-  else if (txn->GetIsolationLevel() == IsolationLevel::SERIALIZABLE) {
-        exec_ctx_->GetLockManager()->LockTable(txn, LockManager::LockMode::INTENTION_EXCLUSIVE, table_oid);
+  auto lock_mgr = exec_ctx_->GetLockManager();
+  if (txn != nullptr && lock_mgr != nullptr) {
+    auto iso = txn->GetIsolationLevel();
+    if (iso == IsolationLevel::READ_UNCOMMITTED || iso == IsolationLevel::SNAPSHOT_ISOLATION ||
+        iso == IsolationLevel::SERIALIZABLE) {
+      lock_mgr->LockTable(txn, LockManager::LockMode::INTENTION_EXCLUSIVE, table_oid);
+    }
   }
   // child_executor_ is already initialized in constructor
   if (child_executor_ != nullptr){
@@ -83,7 +81,9 @@ auto InsertExecutor::Next([[maybe_unused]] Tuple *tuple, RID *rid) -> bool {
            auto opt_rid = table_heap->InsertTuple(meta, to_insert,exec_ctx_->GetLockManager(), txn ,plan_->GetTableOid());
            if(opt_rid.has_value()){
                RID new_rid = *opt_rid;
-               exec_ctx_->GetLockManager()->LockRow(txn, LockManager::LockMode::EXCLUSIVE,plan_->GetTableOid(), new_rid);
+               if (auto lm = exec_ctx_->GetLockManager(); lm != nullptr && txn != nullptr) {
+                 lm->LockRow(txn, LockManager::LockMode::EXCLUSIVE, plan_->GetTableOid(), new_rid);
+               }
                
                for(auto & index_info: catalog->GetTableIndexes(table_info->name_)){
                     auto key_tuple = to_insert.KeyFromTuple(table_info->schema_, index_info-> key_schema_, index_info->index_->GetKeyAttrs());

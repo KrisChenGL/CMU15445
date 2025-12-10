@@ -15,6 +15,7 @@
 #include "binder/bound_expression.h"
 #include "binder/expressions/bound_constant.h"
 #include "binder/statement/set_show_statement.h"
+#include "binder/statement/checkpoint_statement.h"
 #include "common/exception.h"
 #include "nodes/parsenodes.hpp"
 namespace bustub {
@@ -46,6 +47,10 @@ auto Binder::BindTransaction(duckdb_libpgquery::PGTransactionStmt *stmt) -> std:
     default:
       throw bustub::NotImplementedException("unsupported txn statement kind");
   }
+}
+
+auto Binder::BindCheckpoint(duckdb_libpgquery::PGCheckPointStmt *stmt) -> std::unique_ptr<CheckpointStatement> {
+  return std::make_unique<CheckpointStatement>(stmt->force);
 }
 
 }  // namespace bustub

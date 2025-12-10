@@ -70,7 +70,7 @@ class LogManager {
 
   // DiskManager *disk_manager_ __attribute__((__unused__));
   std::atomic<size_t> log_buffer_offset_{0};
-  std::thread *flush_thread_{nullptr};
+  std::thread* flush_thread_{nullptr};
   std::condition_variable flush_cv_;
   std::condition_variable append_cv_;
   std::atomic<bool> enable_flushing_{false};

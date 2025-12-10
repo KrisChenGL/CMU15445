@@ -344,6 +344,11 @@ auto BusTubInstance::ExecuteSqlTxn(const std::string &sql, ResultWriter &writer,
         HandleTxnStatement(txn, txn_stmt, writer);
         continue;
       }
+      case StatementType::CHECKPOINT_STATEMENT: {
+        const auto &cp_stmt = dynamic_cast<const CheckpointStatement &>(*statement);
+        HandleCheckpointStatement(txn, cp_stmt, writer);
+        continue;
+      }
       case StatementType::DELETE_STATEMENT:
       case StatementType::UPDATE_STATEMENT:
         is_delete = true;

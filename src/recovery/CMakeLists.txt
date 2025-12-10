@@ -1,7 +1,8 @@
 add_library(
   bustub_recovery
   OBJECT
-  log_manager.cpp)
+  log_manager.cpp
+  checkpoint_manager.cpp)
 
 set(ALL_OBJECT_FILES
   ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:bustub_recovery>
